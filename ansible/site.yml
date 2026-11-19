@@ -62,3 +62,9 @@
 - name: Join workers
   hosts: workers
   roles: [worker]
+
+- name: Flux bootstrap
+  hosts: control_plane
+  roles: [flux_bootstrap]
+  run_once: true
+  become: true

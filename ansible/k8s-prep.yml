@@ -1,8 +1,6 @@
 - name: Prepare nodes for Kubernetes (kubeadm)
   hosts: k8s
   become: true
-  vars:
-    k8s_minor: "1.33"
   tasks:
     - name: Install prerequisites
       ansible.builtin.apt:
@@ -81,13 +79,13 @@
 
     - name: Add Kubernetes apt key
       ansible.builtin.get_url:
-        url: "https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor }}/deb/Release.key"
+        url: "https://pkgs.k8s.io/core:/stable:/{{ k8s_apt_channel }}/deb/Release.key"
         dest: /etc/apt/keyrings/kubernetes-apt-keyring.asc
         mode: "0644"
 
     - name: Add Kubernetes apt repo
       ansible.builtin.apt_repository:
-        repo: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.asc] https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor }}/deb/ /"
+        repo: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.asc] https://pkgs.k8s.io/core:/stable:/{{ k8s_apt_channel }}/deb/ /"
         filename: kubernetes
         state: present
 

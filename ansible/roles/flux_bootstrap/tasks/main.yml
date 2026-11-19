@@ -1,0 +1,48 @@
+- name: Install pinned, verified flux CLI
+  block:
+    - name: Fetch flux release tarball + checksums
+      ansible.builtin.get_url:
+        url: "https://github.com/fluxcd/flux2/releases/download/v{{ flux_version }}/{{ item }}"
+        dest: "/tmp/{{ item }}"
+        mode: "0644"
+      loop:
+        - "flux_{{ flux_version }}_linux_amd64.tar.gz"
+        - "flux_{{ flux_version }}_checksums.txt"
+    - name: Verify checksum (fails loud on mismatch)
+      ansible.builtin.shell: >
+        grep "flux_{{ flux_version }}_linux_amd64.tar.gz" flux_{{ flux_version }}_checksums.txt
+        | sha256sum -c -
+      args: { chdir: /tmp }
+      changed_when: false
+    - name: Unpack to /usr/local/bin
+      ansible.builtin.unarchive:
+        src: "/tmp/flux_{{ flux_version }}_linux_amd64.tar.gz"
+        dest: /usr/local/bin
+        remote_src: true
+        creates: /usr/local/bin/flux
+
+# --- the rest is the packet's design, unchanged ---
+- name: Flux bootstrap (idempotent re-run just reconciles)
+  ansible.builtin.command: >
+    flux bootstrap github
+    --owner={{ github_owner }} --repository=homelab-gitops
+    --branch=main --path=clusters/homelab --personal --token-auth
+  environment:
+    GITHUB_TOKEN: "{{ lookup('env','GITHUB_TOKEN') }}"
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  no_log: true
+
+- name: Create/patch the Flux sops-age secret (JIT, no file on disk)
+  ansible.builtin.shell: |
+    kubectl -n flux-system create secret generic sops-age \
+      --from-literal=age.agekey="$FLUX_SOPS_AGE_KEY" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  environment:
+    FLUX_SOPS_AGE_KEY: "{{ lookup('env','FLUX_SOPS_AGE_KEY') }}"
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  no_log: true
+
+- name: Kick a reconcile so decryption picks up immediately
+  ansible.builtin.command: flux reconcile kustomization flux-system --with-source
+  environment: { KUBECONFIG: "{{ kubeconfig_path }}" }
+  changed_when: false
