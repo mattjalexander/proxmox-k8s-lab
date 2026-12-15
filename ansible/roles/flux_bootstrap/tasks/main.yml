@@ -30,7 +30,6 @@
   environment:
     GITHUB_TOKEN: "{{ lookup('env','GITHUB_TOKEN') }}"
     KUBECONFIG: "{{ kubeconfig_path }}"
-  no_log: true
 
 - name: Create/patch the Flux sops-age secret (JIT, no file on disk)
   ansible.builtin.shell: |
@@ -40,7 +39,6 @@
   environment:
     FLUX_SOPS_AGE_KEY: "{{ lookup('env','FLUX_SOPS_AGE_KEY') }}"
     KUBECONFIG: "{{ kubeconfig_path }}"
-  no_log: true
 
 - name: Kick a reconcile so decryption picks up immediately
   ansible.builtin.command: flux reconcile kustomization flux-system --with-source
