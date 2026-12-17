@@ -1,0 +1,18 @@
+ui = true
+
+storage "raft" {
+  path    = "{{ openbao_data_dir }}"
+  node_id = "{{ inventory_hostname }}"
+}
+
+listener "tcp" {
+  address       = "{{ openbao_listen }}"
+  tls_cert_file = "{{ openbao_tls_dir }}/tls.crt"
+  tls_key_file  = "{{ openbao_tls_dir }}/tls.key"
+}
+
+api_addr     = "https://{{ ansible_host }}:8200"
+cluster_addr = "https://{{ ansible_host }}:8201"
+
+# OpenBao 2.0+ removed mlock -- do NOT add disable_mlock (unsupported setting).
+# Memory protection is OS-level: swap off + LimitCORE=0 in the unit.
