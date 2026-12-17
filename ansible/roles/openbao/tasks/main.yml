@@ -1,0 +1,163 @@
+---
+# --- install 1password cli ---
+- name: Add GPG key
+  ansible.builtin.shell:
+    cmd: >
+      curl -sS https://downloads.1password.com/linux/keys/1password.asc |
+      sudo gpg --dearmor --output /usr/share/keyrings/1password-archive-keyring.gpg
+
+- name: Add apt repository
+  ansible.builtin.shell:
+    cmd: >
+      echo "deb [arch=$(dpkg --print-architecture)
+      signed-by=/usr/share/keyrings/1password-archive-keyring.gpg]
+      https://downloads.1password.com/linux/debian/$(dpkg --print-architecture)
+      stable main" | sudo tee /etc/apt/sources.list.d/1password.list
+
+- name: Add debsig policy directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+  loop:
+    - /etc/debsig/policies/AC2D62742012EA22/
+    - /usr/share/debsig/keyrings/AC2D62742012EA22
+
+- name: Download debsig policy and key
+  ansible.builtin.shell:
+    cmd: "{{ item.cmd }}"
+  loop:
+    - cmd: >
+        curl -sS https://downloads.1password.com/linux/debian/debsig/1password.pol |
+        sudo tee /etc/debsig/policies/AC2D62742012EA22/1password.pol
+    - cmd: >
+        curl -sS https://downloads.1password.com/linux/keys/1password.asc |
+        sudo gpg --dearmor --output
+        /usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg
+
+- name: Install 1Password CLI
+  ansible.builtin.apt:
+    name: 1password-cli
+    update_cache: true
+
+- name: Verify installation
+  ansible.builtin.command: op --version
+  register: op_version
+  changed_when: false
+
+- name: Show version
+  ansible.builtin.debug:
+    var: op_version.stdout   
+
+
+# --- user / dirs ---
+- name: Create openbao group
+  ansible.builtin.group: { name: "{{ openbao_group }}", system: true }
+
+- name: Create openbao system user
+  ansible.builtin.user:
+    name: "{{ openbao_user }}"
+    group: "{{ openbao_group }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: /opt/openbao
+    create_home: false
+
+- name: Create directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ openbao_user }}"
+    group: "{{ openbao_group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ openbao_config_dir }}", mode: "0750" }
+    - { path: "{{ openbao_tls_dir }}",    mode: "0750" }
+    - { path: "{{ openbao_data_dir }}",   mode: "0700" }
+
+# --- install: cosign-verified binary (A1 rigor) ---
+- name: Check installed OpenBao version
+  ansible.builtin.command: "{{ openbao_bin }} version"
+  register: bao_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install & verify OpenBao {{ openbao_version }}
+  when: openbao_version not in (bao_installed.stdout | default(''))
+  block:
+    - name: Install verify tooling
+      ansible.builtin.apt: { name: [cosign, curl, tar, openssl], state: present, update_cache: true }
+
+    - name: Temp workdir
+      ansible.builtin.tempfile: { state: directory }
+      register: dl
+
+    - name: Download release artifacts
+      ansible.builtin.get_url:
+        url: "https://github.com/openbao/openbao/releases/download/v{{ openbao_version }}/{{ item }}"
+        dest: "{{ dl.path }}/{{ item }}"
+        mode: "0644"
+      loop:
+        - "openbao_{{ openbao_version }}_{{ openbao_arch }}.tar.gz"
+        - "checksums.txt"
+        - "checksums.txt.sigstore.json"
+
+    - name: cosign — checksums file is authentically from OpenBao CI
+      ansible.builtin.command:
+        cmd: >
+          cosign verify-blob {{ dl.path }}/checksums.txt
+          --bundle {{ dl.path }}/checksums.txt.sigstore.json
+          --certificate-identity-regexp '^https://github.com/openbao/openbao/\.github/workflows/release\.yml@refs/heads/(main|release/.+)$'
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      changed_when: false
+
+    - name: Tarball matches the (now-trusted) checksums
+      ansible.builtin.shell:
+        cmd: "grep 'openbao_{{ openbao_version }}_{{ openbao_arch }}.tar.gz$' checksums.txt | sha256sum -c -"
+        chdir: "{{ dl.path }}"
+      changed_when: false
+
+    - name: Unpack
+      ansible.builtin.unarchive: { src: "{{ dl.path }}/openbao_{{ openbao_version }}_{{ openbao_arch }}.tar.gz", dest: "{{ dl.path }}", remote_src: true }
+
+    - name: Install the bao binary
+      ansible.builtin.copy: { src: "{{ dl.path }}/bao", dest: "{{ openbao_bin }}", remote_src: true, owner: root, group: root, mode: "0755" }
+
+# --- self-signed TLS for the listener ---
+- name: Generate self-signed TLS cert (idempotent via creates:)
+  ansible.builtin.command:
+    cmd: >
+      openssl req -x509 -newkey rsa:4096 -nodes
+      -keyout {{ openbao_tls_dir }}/tls.key -out {{ openbao_tls_dir }}/tls.crt
+      -days 825 -subj "/CN={{ inventory_hostname }}"
+      -addext "subjectAltName=DNS:{{ inventory_hostname }},IP:{{ ansible_host }}"
+    creates: "{{ openbao_tls_dir }}/tls.crt"
+
+- name: Lock down TLS material
+  ansible.builtin.file: { path: "{{ item.p }}", owner: "{{ openbao_user }}", group: "{{ openbao_group }}", mode: "{{ item.m }}" }
+  loop:
+    - { p: "{{ openbao_tls_dir }}/tls.key", m: "0600" }
+    - { p: "{{ openbao_tls_dir }}/tls.crt", m: "0644" }
+
+# --- config + unit ---
+- name: Template openbao.hcl
+  ansible.builtin.template: { src: openbao.hcl.j2, dest: "{{ openbao_config_dir }}/openbao.hcl", owner: "{{ openbao_user }}", group: "{{ openbao_group }}", mode: "0640" }
+  notify: restart openbao
+
+- name: Install systemd unit
+  ansible.builtin.template: { src: openbao.service.j2, dest: /etc/systemd/system/openbao.service, mode: "0644" }
+  notify: [reload systemd, restart openbao]
+
+
+# --- OS-level memory protection (replaces mlock, removed in OpenBao 2.0) ---
+- name: Disable swap now
+  ansible.builtin.command: swapoff -a
+  changed_when: false
+
+- name: Comment swap out of fstab, keeps swap off across reboots
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\s+swap\s+.*)$'
+    replace: '# \1'
+
+- name: Enable + start OpenBao (comes up SEALED + UNINITIALIZED — B3 inits)
+  ansible.builtin.systemd: { name: openbao, enabled: true, state: started, daemon_reload: true }
