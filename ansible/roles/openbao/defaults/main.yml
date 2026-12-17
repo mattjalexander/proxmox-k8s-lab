@@ -1,0 +1,9 @@
+openbao_version:    "2.7.3"
+openbao_arch:       "linux_amd64"
+openbao_user:       "openbao"
+openbao_group:      "openbao"
+openbao_bin:        "/usr/local/bin/bao"
+openbao_config_dir: "/etc/openbao"
+openbao_tls_dir:    "/etc/openbao/tls"
+openbao_data_dir:   "/opt/openbao/data"   # raft storage (on /opt  writable under ProtectSystem=full)
+openbao_listen:     "0.0.0.0:8200"
