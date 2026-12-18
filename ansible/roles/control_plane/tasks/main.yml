@@ -238,7 +238,7 @@
 - name: Fetch kubeconfig back to the opsbox (belt-and-suspenders; CA is now stable)
   ansible.builtin.fetch:
     src: /etc/kubernetes/admin.conf
-    dest: "{{ playbook_dir }}/../kubeconfig"
+    dest: "{{ lab_state_dir }}/kubeconfig"   # cluster-admin credential: keep it out of the git tree
     flat: true
 
 - name: Install Helm

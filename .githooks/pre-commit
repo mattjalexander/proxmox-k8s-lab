@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Enable once per clone:  git config core.hooksPath .githooks
+# Needs: shellcheck (apt). A missing tool fails the commit: a check that
+# silently doesn't run is the failure mode this hook exists to prevent.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+fail=0
+
+# 1. No binary files. Checks content, not names: a saved plan is a zip whatever
+#    it is called. To commit a binary on purpose, add its path here.
+allowed_binaries=()
+while IFS=$'\t' read -r added deleted path; do
+  if [[ $added == - && $deleted == - ]]; then
+    allowed=0
+    for a in "${allowed_binaries[@]}"; do [[ $path == "$a" ]] && allowed=1; done
+    if ((!allowed)); then
+      echo "pre-commit: refusing binary file: $path (plan, state, archive, key?)" >&2
+      fail=1
+    fi
+  fi
+done < <(git diff --cached --numstat --no-renames --diff-filter=ACMR)
+
+# 2. ShellCheck every shell script that will exist after this commit.
+mapfile -t scripts < <(
+  { git ls-files -- '*.sh' '.githooks/*'; git diff --cached --name-only --diff-filter=ACMR -- '*.sh' '.githooks/*'; } \
+    | sort -u | while read -r f; do [[ -f $f ]] && echo "$f"; done
+)
+if ((${#scripts[@]})); then
+  if command -v shellcheck >/dev/null; then
+    shellcheck "${scripts[@]}" || fail=1
+  else
+    echo "pre-commit: shellcheck not installed (apt install shellcheck)" >&2
+    fail=1
+  fi
+fi
+
+exit "$fail"

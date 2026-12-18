@@ -3,9 +3,9 @@ variable "proxmox_endpoint" {
   default = "https://192.168.1.97:8006/"
 }
 
-variable "proxmox_api_token" {
-  type      = string
-  sensitive = true # supply via TF_VAR_proxmox_api_token
+variable "inventory_path" {
+  type        = string # set by tofu.sh to $LAB_STATE/inventory.ini
+  description = "Where to render the Ansible inventory (outside the git tree)."
 }
 
 variable "gateway" {

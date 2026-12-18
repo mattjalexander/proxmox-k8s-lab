@@ -11,7 +11,22 @@ Tear the cluster down and bring it back from code, identity intact.
 ## Usage
 
 eval $(op signin)
-see terraform.sh and ansible/ansible.sh
+./tofu.sh plan && ./tofu.sh apply ~/.local/state/proxmox-k8s-lab/tfplan
+ansible/ansible.sh
+
+Both scripts pull secrets from 1Password into their own process environment and
+write every generated file to `$LAB_STATE` (default `~/.local/state/proxmox-k8s-lab`,
+mode 0700), outside the git tree: OpenTofu state, saved plans, the provider cache
+(`TF_DATA_DIR`), the rendered Ansible inventory and the fetched admin kubeconfig.
+`$LAB_STATE` holds the only copy of the state, so back it up.
+
+## Commit hygiene
+
+- `.gitignore` is an **allowlist**: everything is ignored except listed file types.
+  A new kind of file won't show up in `git add` until you add it there on purpose.
+- `.githooks/pre-commit` refuses binary files (checked by content, not name:
+  a saved plan is a zip whatever it is called) and ShellChecks all scripts.
+  Enable per clone with `git config core.hooksPath .githooks`; needs `shellcheck`.
 
 ## Architecture
 
@@ -47,7 +62,8 @@ see terraform.sh and ansible/ansible.sh
 ## Prerequisites (on the opsbox)
 
 ```bash
-export TF_VAR_proxmox_api_token='terraform@pve!provider=...'   # never written to a file
+# Proxmox API token in 1Password at op://Homelab/terraform/token; tofu.sh exports it as
+# PROXMOX_VE_API_TOKEN, which the provider reads directly (never an OpenTofu variable).
 ansible-galaxy collection install -r ansible/requirements.yml
 # ~/.ssh/config: UserKnownHostsFile /dev/null scoped to the lab IPs (VMs are ephemeral)
 
@@ -75,8 +91,11 @@ cluster keeps the same identity and existing kubeconfigs stay valid.
 Helm (declarative); a fail-loud assert on the containerd cgroup driver.
 - One source of truth for topology — Terraform renders the Ansible inventory from
 the same local.nodes map that declares the VMs.
-- Secrets stay out of git — API token via env var; *.tfstate,
-ansible/inventory.ini, and kubeconfig are gitignored.
+- Secrets stay out of git, and out of the git tree. The API token reaches the
+provider only as PROXMOX_VE_API_TOKEN: never pass secrets as OpenTofu variables,
+because saved plan files record every input variable in plaintext, `sensitive`
+or not (a committed tfplan leaked the original token this way). All generated
+files live in $LAB_STATE; the .gitignore entries are only a backstop.
 
 Hard-won lessons (baked into the code)
 

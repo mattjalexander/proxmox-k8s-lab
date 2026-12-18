@@ -10,3 +10,4 @@ pki_store:            "{{ lookup('env', 'HOME') }}/.k8s-pki"   # cluster CA; sur
 sops_age_recipient:   "age1n3may8gdf6y0ztlm2yah5g35w6p86c5fec30h4h7y3vaxxe2vets90sucm"
 allow_fresh_ca:       false                                        # safety: minting a NEW cluster CA requires -e allow_fresh_ca=true (first bootstrap only)
 kubeconfig_path:      "/etc/kubernetes/admin.conf"
+lab_state_dir:        "{{ lookup('ansible.builtin.env', 'LAB_STATE') or undef(hint='LAB_STATE is unset: run the playbook via ansible.sh') }}"  # set by ansible.sh; generated files, outside git

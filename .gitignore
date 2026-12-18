@@ -1,9 +1,29 @@
+# ALLOWLIST: ignore everything, then re-include only file types we mean to commit.
+# A new kind of file stays invisible to `git add` until it is listed here on
+# purpose, so forgetting an entry means "my file won't commit", not "my secret
+# got pushed". (A denylist leaked an API token via a committed tfplan.)
+# Check what a path matches with: git check-ignore -v <path>
+*
+!*/
+
+# OpenTofu
+!*.tf
+!*.tftpl
+!/.terraform.lock.hcl
+
+# Ansible
+!*.yml
+!*.cfg
+!/ansible/files/*.pub
+
+# Scripts and repo tooling
+!*.sh
+!/.githooks/*
+!/.gitignore
+!/.shellcheckrc
+
+# Docs
+!*.md
+
+# Never, even if an extension above would allow it.
 .terraform/
-*.tfstate
-*.tfstate.*
-crash.log
-*.tfvars
-!*.tfvars.example
-ansible/inventory.ini
-kubeconfig
-*.retry
